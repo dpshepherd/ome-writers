@@ -344,7 +344,12 @@ def test_prepare_meta(tmp_path: Path, multi_file_metadata: str) -> None:
     assert (companion_path in meta) == (metadata_mode == MultiFileMetadata.COMPANION)
 
 
-def test_channel_metadata_in_tiff(tmp_path: Path, tiff_backend: str) -> None:
+@pytest.mark.parametrize("dtype", ["uint16", "float32"])
+def test_channel_metadata_in_tiff(
+    tmp_path: Path,
+    tiff_backend: str,
+    dtype: str,
+) -> None:
     """Test that channel names are correctly written and read in TIFF files."""
     settings = AcquisitionSettings(
         root_path=str(tmp_path / "channel_names.ome.tiff"),
@@ -357,16 +362,21 @@ def test_channel_metadata_in_tiff(tmp_path: Path, tiff_backend: str) -> None:
             Dimension(name="y", count=16, type="space"),
             Dimension(name="x", count=16, type="space"),
         ],
-        dtype="uint16",
+        dtype=dtype,
         format=tiff_backend,
     )
 
     with create_stream(settings) as stream:
         for _ in range(2):  # 2 channels
-            stream.append(np.random.randint(0, 1000, (16, 16), dtype=np.uint16))
+            if dtype == "float32":
+                frame = np.random.random((16, 16)).astype(np.float32)
+            else:
+                frame = np.random.randint(0, 1000, (16, 16), dtype=np.uint16)
+            stream.append(frame)
 
     ome_obj = from_tiff(str(tmp_path / "channel_names.ome.tiff"))
     pixels = ome_obj.images[0].pixels
+    assert pixels.type.value == ("float" if dtype == "float32" else dtype)
     channel_names = [ch.name for ch in pixels.channels]
     assert channel_names == ["DAPI", "FITC"]
     channel_colors = [ch and ch.color.as_named() for ch in pixels.channels]

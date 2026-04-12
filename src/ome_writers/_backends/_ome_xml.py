@@ -333,7 +333,7 @@ def _build_full_model(
             size_c=size_c,
             size_t=size_t,
             **physical_sizes,
-            type=settings.dtype,
+            type=_ome_pixel_type(settings.dtype),
             # big_endian=False,
             channels=channels,
             tiff_data_blocks=[tiff_data],
@@ -348,6 +348,13 @@ def _build_full_model(
 
     plates = _build_plates(settings)
     return ome_types.OME(uuid=_make_uuid(), images=images, plates=plates)
+
+
+def _ome_pixel_type(dtype: str) -> str:
+    """Translate float numpy dtype names to OME PixelType values."""
+    if dtype == "float32":
+        return ome.PixelType.FLOAT.value
+    return dtype
 
 
 VALID_ORDERS = [x.value for x in ome.Pixels_DimensionOrder]
