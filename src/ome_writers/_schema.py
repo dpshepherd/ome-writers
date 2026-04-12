@@ -67,9 +67,11 @@ BackendName: TypeAlias = TiffBackendName | ZarrBackendName
 DimensionType: TypeAlias = Literal["space", "time", "channel", "position", "other"]
 StandardAxisKey: TypeAlias = Literal["x", "y", "z", "c", "t", "p"]
 
-TiffCompression: TypeAlias = Literal["lzw", "none"]
+TiffCompression: TypeAlias = Literal["lzw", "zlib", "none"]
 ZarrCompression: TypeAlias = Literal["blosc-zstd", "blosc-lz4", "zstd", "none"]
-Compression: TypeAlias = Literal["blosc-zstd", "blosc-lz4", "zstd", "lzw", "none"]
+Compression: TypeAlias = Literal[
+    "blosc-zstd", "blosc-lz4", "zstd", "lzw", "zlib", "none"
+]
 
 
 class StandardAxis(str, Enum):
@@ -963,8 +965,20 @@ class AcquisitionSettings(_BaseModel):
         default=None,
         description="Compression algorithm for the storage backend. "
         "Zarr backends support: 'blosc-zstd', 'blosc-lz4', 'zstd', 'none'. "
-        "TIFF backend supports: 'lzw', 'none'. "
+        "TIFF backend supports: 'lzw', 'zlib', 'none'. "
         "If None, no compression is applied.",
+    )
+    compression_args: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Optional backend-specific keyword arguments passed to the "
+        "compression implementation. Empty dict by default and ignored unless the "
+        "selected backend uses them.",
+    )
+    predictor: bool = Field(
+        default=False,
+        description="Whether to enable TIFF horizontal differencing predictor "
+        "when writing OME-TIFF. Predictor requires TIFF compression and is not "
+        "used by OME-Zarr backends.",
     )
     storage_order: Literal["acquisition", "ome"] | list[str] = Field(
         default="ome",
@@ -1132,6 +1146,20 @@ class AcquisitionSettings(_BaseModel):
                     f"Supported: {zarr_args}."
                 )
 
+        return self
+
+    @model_validator(mode="after")
+    def _validate_predictor(self) -> AcquisitionSettings:
+        """Validate predictor setting is only used with compressed OME-TIFF."""
+        if not self.predictor:
+            return self
+        if self.format.name != "ome-tiff":
+            raise ValueError("predictor is only supported for OME-TIFF.")
+        if self.compression in (None, "none"):
+            raise ValueError(
+                "predictor requires TIFF compression. "
+                "Set compression to a supported OME-TIFF compressor."
+            )
         return self
 
     @model_validator(mode="after")

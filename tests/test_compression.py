@@ -19,7 +19,10 @@ ZARR_COMPRESSIONS = get_args(_schema.ZarrCompression)
 
 
 @pytest.mark.parametrize("compression", TIFF_COMPRESSIONS)
-def test_tiff_compression(compression: str, tmp_path: Path, tiff_backend: str) -> None:
+@pytest.mark.parametrize("predictor", [False, True])
+def test_tiff_compression(
+    compression: str, predictor: bool, tmp_path: Path, tiff_backend: str
+) -> None:
     """Test TIFF backend with different compression options."""
     try:
         import tifffile
@@ -28,6 +31,9 @@ def test_tiff_compression(compression: str, tmp_path: Path, tiff_backend: str) -
 
     if compression == "lzw" and not importlib.util.find_spec("imagecodecs"):
         pytest.skip("LZW compression requires imagecodecs package")
+    if compression == "none" and predictor:
+        pytest.skip("Predictor requires TIFF compression")
+    compression_args = {"level": 1} if compression == "zlib" else {}
 
     settings = AcquisitionSettings(
         root_path=str(tmp_path / "test.ome.tiff"),
@@ -38,6 +44,8 @@ def test_tiff_compression(compression: str, tmp_path: Path, tiff_backend: str) -
         ],
         dtype="uint16",
         compression=compression,
+        compression_args=compression_args,
+        predictor=predictor,
         format={"name": "ome-tiff", "backend": tiff_backend},
     )
 
@@ -49,12 +57,18 @@ def test_tiff_compression(compression: str, tmp_path: Path, tiff_backend: str) -
 
     # Verify compression in TIFF metadata
     with tifffile.TiffFile(tmp_path / "test.ome.tiff") as tif:
-        expected_compression = (
-            tifffile.COMPRESSION.LZW
-            if compression == "lzw"
-            else tifffile.COMPRESSION.NONE
-        )
+        expected_compression = {
+            "lzw": tifffile.COMPRESSION.LZW,
+            "zlib": tifffile.COMPRESSION.ADOBE_DEFLATE,
+            "none": tifffile.COMPRESSION.NONE,
+        }[compression]
         assert tif.pages[0].compression == expected_compression
+        expected_predictor = 2 if predictor else None
+        assert (
+            tif.pages[0].tags.get("Predictor").value
+            if "Predictor" in tif.pages[0].tags
+            else None
+        ) == expected_predictor
 
 
 @pytest.mark.parametrize("compression", ZARR_COMPRESSIONS)
