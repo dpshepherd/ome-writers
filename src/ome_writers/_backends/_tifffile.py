@@ -44,6 +44,11 @@ PLANE_KEYS = {
     "position_z",
 }
 
+TIFF_COMPRESSION_MAP = {
+    "lzw": "LZW",
+    "zlib": "ADOBE_DEFLATE",
+}
+
 
 @dataclass
 class PositionManager:
@@ -130,8 +135,14 @@ class TiffBackend(ArrayBackend):
     def is_incompatible(self, settings: AcquisitionSettings) -> Literal[False] | str:
         """Check if settings are compatible with TIFF backend."""
         # for now, assume we use the same compression strings as tifffile
+        compression_name = (
+            TIFF_COMPRESSION_MAP.get(settings.compression, settings.compression.upper())
+            if settings.compression is not None
+            else None
+        )
         if settings.compression not in (None, "none") and not hasattr(
-            tifffile.COMPRESSION, settings.compression.upper()
+            tifffile.COMPRESSION,
+            compression_name,
         ):  # pragma: no cover
             supported = {"none"} | set(tifffile.COMPRESSION.__members__.keys())
             return (
@@ -163,8 +174,18 @@ class TiffBackend(ArrayBackend):
 
         # Extract and validate compression
         compression = None
+        compression_args: dict[str, Any] | None = None
         if settings.compression not in (None, "none"):
-            compression = getattr(tifffile.COMPRESSION, settings.compression.upper())
+            compression_name = TIFF_COMPRESSION_MAP.get(
+                settings.compression, settings.compression.upper()
+            )
+            compression = getattr(
+                tifffile.COMPRESSION,
+                compression_name,
+            )
+            if settings.compression_args:
+                compression_args = settings.compression_args
+        predictor = settings.predictor
 
         # Compute shape from storage dimensions
         shape = tuple(d.count if d.count is not None else 1 for d in storage_dims)
@@ -194,6 +215,8 @@ class TiffBackend(ArrayBackend):
                     ome_xml=meta_mirror.model.to_xml(),
                     has_unbounded=has_unbounded,
                     compression=compression,
+                    compression_args=compression_args,
+                    predictor=predictor,
                 )
                 thread.start()
             self._position_managers[meta_mirror.pos_idx] = PositionManager(
@@ -463,6 +486,8 @@ class WriterThread(threading.Thread):
         pixelsize: float = 1.0,
         has_unbounded: bool = False,
         compression: tifffile.COMPRESSION | None = None,
+        compression_args: dict[str, Any] | None = None,
+        predictor: bool = False,
     ) -> None:
         super().__init__(daemon=True, name=f"TiffWriterThread-{next(_thread_counter)}")
         self._writer = writer
@@ -479,6 +504,8 @@ class WriterThread(threading.Thread):
         self._res = 1 / pixelsize
         self._has_unbounded = has_unbounded
         self._compression = compression
+        self._compression_args = compression_args
+        self._predictor = predictor
         self.frames_written = 0  # Track actual frames written for unbounded dims
         self.state_lock = threading.Lock()  # Synchronize with readers
         self.data_offset: int | None = None  # Byte offset where frame data starts
@@ -520,6 +547,8 @@ class WriterThread(threading.Thread):
                     photometric=tifffile.PHOTOMETRIC.MINISBLACK,
                     description=self._ome_xml_bytes if i == 0 else None,
                     compression=self._compression,
+                    compressionargs=self._compression_args,
+                    predictor=self._predictor,
                 )
 
                 # Only hold lock when updating shared state
