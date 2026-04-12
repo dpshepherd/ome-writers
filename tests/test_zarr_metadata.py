@@ -219,7 +219,10 @@ def test_zarr_metadata_workflow_example(tmp_path: Path) -> None:
     assert attrs["omero"]["channels"][1]["label"] == "GFP"
 
 
-def test_channel_metadata_in_zarr(tmp_path: Path, zarr_backend: str) -> None:
+@pytest.mark.parametrize("dtype", ["uint16", "float32"])
+def test_channel_metadata_in_zarr(
+    tmp_path: Path, zarr_backend: str, dtype: str
+) -> None:
     """Test that channel names are correctly written and read in Zarr."""
     settings = AcquisitionSettings(
         root_path=str(tmp_path / "channel_names.ome.zarr"),
@@ -232,13 +235,17 @@ def test_channel_metadata_in_zarr(tmp_path: Path, zarr_backend: str) -> None:
             Dimension(name="y", count=16, type="space"),
             Dimension(name="x", count=16, type="space"),
         ],
-        dtype="uint16",
+        dtype=dtype,
         format=zarr_backend,
     )
 
     with create_stream(settings) as stream:
         for _ in range(2):  # 2 channels
-            stream.append(np.random.randint(0, 1000, (16, 16), dtype=np.uint16))
+            if dtype == "float32":
+                frame = np.random.random((16, 16)).astype(np.float32)
+            else:
+                frame = np.random.randint(0, 1000, (16, 16), dtype=np.uint16)
+            stream.append(frame)
 
     data = json.loads(Path(f"{settings.root_path}/zarr.json").read_text())
     ome = data["attributes"]["ome"]

@@ -561,8 +561,7 @@ def _build_yaozarrs_image_model(dims: list[Dimension], dtype: str) -> v05.Image:
                 else "FFFFFF"
             )
             # Default to full range window for the given dtype
-            dtype_min = np.iinfo(dtype).min
-            dtype_max = np.iinfo(dtype).max
+            dtype_min, dtype_max = _dtype_range(dtype)
             window = v05.OmeroWindow(
                 min=dtype_min, max=dtype_max, start=dtype_min, end=dtype_max
             )
@@ -574,6 +573,18 @@ def _build_yaozarrs_image_model(dims: list[Dimension], dtype: str) -> v05.Image:
     else:
         omero = None
     return v05.Image(multiscales=[v05.Multiscale.from_dims(dim_specs)], omero=omero)
+
+
+def _dtype_range(dtype: str) -> tuple[int | float, int | float]:
+    """Return the representable numeric range for a numpy dtype."""
+    np_dtype = np.dtype(dtype)
+    if np.issubdtype(np_dtype, np.integer):
+        info = np.iinfo(dtype)
+        return int(info.min), int(info.max)
+    if np.issubdtype(np_dtype, np.floating):
+        info = np.finfo(dtype)
+        return float(info.min), float(info.max)
+    raise ValueError(f"Unsupported OMERO window dtype: {dtype!r}")  # pragma: no cover
 
 
 def _get_series_name(pos: Position) -> str:
